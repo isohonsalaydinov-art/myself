@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f4d45">
+<title>Shaxsiy ilova</title>
+<style>
+:root{--bg:#e9efe9;--card:#fbfdfb;--ink:#17332e;--mut:#5d7770;--acc:#1f4d45;--gold:#b88a2a;--line:#cfdcd5;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10201d;--card:#183029;--ink:#e6f0ec;--mut:#94b0a7;--acc:#7fc4b0;--gold:#e0b659;--line:#27443c;color-scheme:dark}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(70px + env(safe-area-inset-bottom))}
+main{max-width:560px;margin:0 auto;padding:16px}
+h1{font:600 26px/1.2 Georgia,serif;margin:8px 0 2px}
+.sub{color:var(--mut);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.bar{height:8px;background:var(--line);border-radius:4px;margin:10px 0;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc);border-radius:4px}
+.card.ok .bar i{background:var(--gold)}
+button,select,input{font:inherit;color:inherit}
+button{border:1px solid var(--acc);background:none;color:var(--acc);border-radius:10px;padding:8px 12px;cursor:pointer}
+button.p{background:var(--acc);color:var(--bg)}
+button.d{border-color:#b3463a;color:#b3463a}
+input,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);margin:4px 0 10px}
+.days{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px}
+.days label{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:14px}
+.days input{width:auto;margin:0 4px 0 0}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;padding:16px 4px;color:var(--mut)}
+nav button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 3px 0 var(--acc)}
+.bead{display:block;width:230px;height:230px;margin:18px auto;border-radius:50%;border:0;background:var(--acc);color:var(--bg);font:600 64px Georgia,serif;box-shadow:0 0 0 10px var(--line);transition:transform .08s}
+.bead:active{transform:scale(.96)}
+.empty{color:var(--mut);text-align:center;padding:24px 8px}
+</style>
+</head>
+<body>
+<main id="v"></main>
+<nav>
+<button data-t="today">Bugun</button>
+<button data-t="beads">Tasbeh</button>
+<button data-t="plans">Rejalar</button>
+</nav>
+<script>
+const DAYS=['Yak','Du','Se','Chor','Pay','Ju','Sha'];
+let S;
+try{S=JSON.parse(localStorage.getItem('ilova'))}catch(e){}
+S=S||{n:0,habits:[],log:{},free:0};
+let tab='today',pick='';
+const $=s=>document.querySelector(s);
+const key=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
+const cnt=h=>(S.log[key()]||{})[h.id]||0;
+const isDone=h=>cnt(h)>=h.target;
+const todays=()=>S.habits.filter(h=>h.days.includes(new Date().getDay()));
+function save(){try{localStorage.setItem('ilova',JSON.stringify(S))}catch(e){}plan()}
+function add(id,n){const k=key();S.log[k]=S.log[k]||{};S.log[k][id]=Math.max(0,(S.log[k][id]||0)+n);save();draw()}
+function setDone(id){const h=S.habits.find(x=>x.id==id);const k=key();S.log[k]=S.log[k]||{};S.log[k][id]=h.target;save();draw()}
+
+async function plan(){
+  const LN=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.LocalNotifications;
+  if(!LN)return;
+  try{
+    let p=await LN.checkPermissions();
+    if(p.display!=='granted')p=await LN.requestPermissions();
+    if(p.display!=='granted')return;
+    const pend=await LN.getPending();
+    if(pend.notifications.length)await LN.cancel({notifications:pend.notifications.map(x=>({id:x.id}))});
+    const list=[],now=new Date();
+    S.habits.forEach(h=>{
+      if(!h.time)return;
+      const [hh,mm]=h.time.split(':').map(Number);
+      for(let o=0;o<14;o++){
+        const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()+o,hh,mm);
+        if(d<=now||!h.days.includes(d.getDay()))continue;
+        if(o===0&&isDone(h))continue;
+        const body=o===0?`Bugun qoldi: ${h.target-cnt(h)} ${h.unit}`:`Reja: ${h.target} ${h.unit}`;
+        list.push({id:h.id*20+o,title:h.name,body,schedule:{at:d,allowWhileIdle:true}});
+      }
+    });
+    if(list.length)await LN.schedule({notifications:list});
+  }catch(e){}
+}
+
+function card(h,full){
+  const c=cnt(h),pct=Math.min(100,Math.round(c/h.target*100));
+  return `<div class="card ${c>=h.target?'ok':''}"><div class="row"><b>${esc(h.name)}</b><span>${c} / ${h.target} ${esc(h.unit)}</span></div>
+  <div class="bar"><i style="width:${pct}%"></i></div>
+  <div class="row"><span style="display:flex;gap:6px"><button onclick="add(${h.id},1)">+1</button>${h.target>=20?`<button onclick="add(${h.id},10)">+10</button>`:''}<button onclick="add(${h.id},-1)">−1</button></span>
+  <span style="display:flex;gap:6px"><button onclick="pick=${h.id};tab='beads';draw()">Tasbeh</button><button class="p" onclick="setDone(${h.id})">Bajardim</button></span></div></div>`;
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function draw(){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  const v=$('#v');
+  if(tab==='today'){
+    const t=todays(),d=t.filter(isDone).length;
+    const date=new Date().toLocaleDateString('uz-UZ',{weekday:'long',day:'numeric',month:'long'});
+    v.innerHTML=`<h1>Bugun</h1><p class="sub">${date}${t.length?` · ${d} / ${t.length} bajarildi`:''}</p>`+
+      (t.length?t.map(h=>card(h)).join(''):'<div class="empty">Bugunga reja yo\'q. "Rejalar" bo\'limida zikir yoki vazifa qo\'shing.</div>');
+  }else if(tab==='beads'){
+    const h=S.habits.find(x=>x.id==pick);
+    const n=h?cnt(h):S.free;
+    v.innerHTML=`<h1>Tasbeh</h1><select onchange="pick=this.value;draw()"><option value="">Erkin hisob</option>${S.habits.map(x=>`<option value="${x.id}" ${x.id==pick?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
+    <button class="bead" id="bd">${n}</button>
+    <p class="sub" style="text-align:center">${h?`Maqsad: ${h.target} ${esc(h.unit)}`:'Erkin hisob'}</p>
+    <div class="row" style="justify-content:center"><button onclick="beadMinus()">−1</button><button class="d" onclick="beadReset()">Nolga qaytarish</button></div>`;
+    $('#bd').onclick=()=>{navigator.vibrate&&navigator.vibrate(12);if(h)add(h.id,1);else{S.free++;save();draw()}};
+  }else{
+    v.innerHTML=`<h1>Rejalar</h1><p class="sub">Zikir, kitob, mashq yoki istalgan vazifa</p>
+    <div class="card"><label>Nomi<input id="fn" placeholder="Masalan: Istig'for"></label>
+    <div class="row"><label style="flex:1">Maqsad soni<input id="ft" type="number" min="1" value="100"></label><label style="flex:1">Birlik<input id="fu" value="marta"></label></div>
+    <div class="days">${DAYS.map((x,i)=>`<label><input type="checkbox" class="fd" value="${i}" checked>${x}</label>`).join('')}</div>
+    <label>Eslatma vaqti (ixtiyoriy)<input id="fm" type="time"></label>
+    <button class="p" onclick="addHabit()">Qo'shish</button></div>`+
+    S.habits.map(h=>`<div class="card row"><span><b>${esc(h.name)}</b><br><small>${h.target} ${esc(h.unit)} · ${h.days.map(i=>DAYS[i]).join(', ')}${h.time?' · '+h.time:''}</small></span><button class="d" onclick="del(${h.id})">O'chirish</button></div>`).join('');
+  }
+}
+function addHabit(){
+  const name=$('#fn').value.trim(),target=parseInt($('#ft').value)||1;
+  const days=[...document.querySelectorAll('.fd:checked')].map(x=>+x.value);
+  if(!name||!days.length){alert('Nomini yozing va kamida bitta kun tanlang');return}
+  S.habits.push({id:++S.n,name,target,unit:$('#fu').value.trim()||'marta',days,time:$('#fm').value});
+  save();tab='today';draw();
+}
+function del(id){if(confirm('O\'chirilsinmi?')){S.habits=S.habits.filter(h=>h.id!==id);save();draw()}}
+function beadMinus(){const h=S.habits.find(x=>x.id==pick);if(h)add(h.id,-1);else{S.free=Math.max(0,S.free-1);save();draw()}}
+function beadReset(){const h=S.habits.find(x=>x.id==pick);if(!confirm('Nolga qaytarilsinmi?'))return;if(h){const k=key();S.log[k]=S.log[k]||{};S.log[k][h.id]=0}else S.free=0;save();draw()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;draw()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){draw();plan()}});
+draw();plan();
+</script>
+</body>
+</html>
